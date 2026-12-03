@@ -16,7 +16,7 @@ class SearchClient:
         Args:
             query: The search query to execute
             max_results: Maximum number of results to return
-            search_provider: The search provider to use ("serpapi" or "tavily")
+            search_provider: The search provider to use ("serpapi", "tavily", "jina" or "webrouter")
         """
         self.query = query
         self.max_results = max_results
@@ -79,6 +79,38 @@ class SearchClient:
 
         return search_response
 
+    def _search_query_by_webrouter(self, query, max_results=10):
+        """Searches the query through WebRouter's keyless tiers, so no API key is needed.
+
+        Keys in the environment are ignored: a key set for another provider is never billed here.
+        """
+        try:
+            from web_router import WebRouter, WebRouterError
+        except ImportError:
+            print(
+                "Error: SEARCH_PROVIDER=webrouter needs the webrouter extra "
+                '(Python 3.11+): pip install "ii-researcher[webrouter]"'
+            )
+            return []
+
+        try:
+            with WebRouter(use_environment=False) as router:
+                response = router.search(
+                    query, max_results=max_results, data_apis=False
+                )
+        except WebRouterError as e:
+            print(f"Error: {e}. Failed fetching sources from WebRouter.")
+            return []
+
+        return [
+            {
+                "title": result.title or "",
+                "url": result.url,
+                "content": result.description or "",
+            }
+            for result in response.results[:max_results]
+        ]
+
     def _search_query_by_serp_api(self, query, max_results=10):
         """Searches the query using SerpAPI."""
 
@@ -132,6 +164,8 @@ class SearchClient:
             return self._search_query_by_serp_api(query, max_results)
         elif self.search_provider == "jina":
             return self._search_query_by_jina(query, max_results)
+        elif self.search_provider == "webrouter":
+            return self._search_query_by_webrouter(query, max_results)
         print(f"Error: Invalid search provider specified {self.search_provider}")
         return {}
 

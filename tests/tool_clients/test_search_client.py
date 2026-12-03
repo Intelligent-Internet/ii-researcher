@@ -198,3 +198,86 @@ class TestSearchClient(TestCase):
 
         for input_text, expected_output in test_cases:
             self.assertEqual(remove_all_line_breaks(input_text), expected_output)
+
+
+class FakeWebRouterError(Exception):
+    pass
+
+
+def fake_web_router(results=None, error=None):
+    """A stand-in for the optional web_router package: the module, and its router to read what was asked."""
+    router = MagicMock()
+    router.__enter__.return_value = router
+    if error is not None:
+        router.search.side_effect = error
+    else:
+        router.search.return_value = MagicMock(results=results or [])
+    module = MagicMock(WebRouterError=FakeWebRouterError)
+    module.WebRouter.return_value = router
+    return module, router
+
+
+def web_result(url, title=None, description=None):
+    return MagicMock(url=url, title=title, description=description)
+
+
+class TestWebRouterSearch(TestCase):
+    def test_results_keep_the_shape_of_the_other_providers(self):
+        """Title, url and content, in WebRouter's order; a missing text is empty."""
+        module, router = fake_web_router(
+            [
+                web_result("https://example.com/a", "A", "First result"),
+                web_result("https://example.com/b", None, None),
+            ]
+        )
+        with patch.dict("sys.modules", {"web_router": module}):
+            results = SearchClient(search_provider="webrouter").search("test query", 5)
+
+        self.assertEqual(
+            results,
+            [
+                {
+                    "title": "A",
+                    "url": "https://example.com/a",
+                    "content": "First result",
+                },
+                {"title": "", "url": "https://example.com/b", "content": ""},
+            ],
+        )
+        router.search.assert_called_once_with(
+            "test query", max_results=5, data_apis=False
+        )
+
+    def test_keys_in_the_environment_are_not_used(self):
+        """A key set for another provider is never billed by a search through WebRouter."""
+        module, _ = fake_web_router()
+        with patch.dict("sys.modules", {"web_router": module}):
+            SearchClient(search_provider="webrouter").search("test query")
+
+        module.WebRouter.assert_called_once_with(use_environment=False)
+
+    def test_no_more_results_than_asked(self):
+        module, _ = fake_web_router(
+            [web_result(f"https://example.com/{i}") for i in range(5)]
+        )
+        with patch.dict("sys.modules", {"web_router": module}):
+            results = SearchClient(search_provider="webrouter").search("test query", 2)
+
+        self.assertEqual(len(results), 2)
+
+    def test_a_failed_search_returns_no_results(self):
+        """Every vendor down or rate-limited: empty, as the other providers return on an error."""
+        module, _ = fake_web_router(error=FakeWebRouterError("every backend throttled"))
+        with patch.dict("sys.modules", {"web_router": module}):
+            results = SearchClient(search_provider="webrouter").search("test query")
+
+        self.assertEqual(results, [])
+
+    def test_without_the_extra_installed_it_says_how_to_install_it(self):
+        with patch.dict("sys.modules", {"web_router": None}), patch(
+            "builtins.print"
+        ) as printed:
+            results = SearchClient(search_provider="webrouter").search("test query")
+
+        self.assertEqual(results, [])
+        self.assertIn("ii-researcher[webrouter]", printed.call_args[0][0])

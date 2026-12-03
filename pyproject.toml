@@ -76,6 +76,10 @@ dev = [
     "flake8",
     # Add development dependencies here
 ]
+# SEARCH_PROVIDER=webrouter: web search with no API key. WebRouter needs Python 3.11+.
+webrouter = [
+    "webrouter>=0.17,<0.18; python_version >= '3.11'",
+]
 
 [tool.setuptools]
 include-package-data = true

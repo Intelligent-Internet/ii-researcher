@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from ii_researcher.reasoning.config import ConfigConstants, get_config
 from ii_researcher.reasoning.tools.base import BaseTool
@@ -62,7 +63,8 @@ class WebSearchTool(BaseTool):
                     search_provider=config.tool.search_provider,
                 )
 
-                results = search_tool.search()
+                # On a worker thread: the search clients are blocking, and this runs on the event loop.
+                results = await asyncio.to_thread(search_tool.search)
 
                 # Format the results
                 result_str += f"Query: {query}\n"
